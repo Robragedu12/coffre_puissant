@@ -1,5 +1,4 @@
 package IHM;
-import auth.Controleur;
 import auth.SignIn;
 
 import javax.security.auth.callback.*;
@@ -66,6 +65,14 @@ public class CoffreFortUI extends JFrame {
         gbc.insets = new Insets(0, 10, 10, 10);
         panel.add(btnInscription, gbc);
 
+        // Bouton de modification de compte
+        JButton btnModif = new JButton("Modifier le compte");
+        btnInscription.setPreferredSize(new Dimension(220, 55));
+
+        gbc.gridy = 3;
+        gbc.insets = new Insets(0, 10, 10, 10);
+        panel.add(btnModif, gbc);
+
         // Actions
         btnConnexion.addActionListener(e -> {
             try {
@@ -96,9 +103,118 @@ public class CoffreFortUI extends JFrame {
 
         });
 
+        btnModif.addActionListener(e -> {
+            try {
+                modifConnexion();
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        ex.getMessage(),
+                        "Erreur",
+                        JOptionPane.ERROR_MESSAGE
+                );
+            }
+
+        });
+
 
         add(panel);
         setVisible(true);
+    }
+
+    private void modifConnexion() throws Exception{
+        JTextField champId = new JTextField(15);
+        JPasswordField champMdp = new JPasswordField(15);
+
+        JPanel panel = new JPanel(new GridLayout(2, 2, 10, 10));
+
+        panel.add(new JLabel("Identifiant :"));
+        panel.add(champId);
+
+        panel.add(new JLabel("Mot de passe :"));
+        panel.add(champMdp);
+
+        int resultat = JOptionPane.showConfirmDialog(
+                this,
+                panel,
+                "Connexion",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE
+        );
+
+        if (resultat == JOptionPane.OK_OPTION) {
+
+            String id = champId.getText();
+            char[] mdp = champMdp.getPassword();
+
+            try {
+                System.setProperty(
+                        "java.security.auth.login.config",
+                        "jaas.config"
+                );
+
+                CallbackHandler handler = callbacks -> {
+                    for (Callback callback : callbacks) {
+
+                        if (callback instanceof NameCallback nc) {
+                            nc.setName(id);
+
+                        } else if (callback instanceof PasswordCallback pc) {
+                            pc.setPassword(mdp);
+
+                        } else {
+                            throw new UnsupportedCallbackException(callback);
+                        }
+                    }
+                };
+
+                LoginContext lc = new LoginContext("MonAppAuth", handler);
+
+                lc.login();
+
+                JOptionPane.showMessageDialog(this, "Connexion réussie !");
+                UpdateMotsDePasse(id);
+
+            } catch (LoginException ex) {
+
+                JOptionPane.showMessageDialog(this, ex.getMessage());
+
+            } finally {
+                java.util.Arrays.fill(mdp, '\0');
+            }
+        }
+    }
+
+    private void UpdateMotsDePasse(String id) throws Exception{
+        JPasswordField champMdp = new JPasswordField(15);
+        JPanel panel = new JPanel(new GridLayout(2, 2, 10, 10));
+
+        panel.add(new JLabel("Mot de passe :"));
+        panel.add(champMdp);
+
+        int resultat = JOptionPane.showConfirmDialog(
+                this,
+                panel,
+                "Modification du mot de passe",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE
+        );
+
+        try{
+            String mdp = champMdp.getText();
+            SignIn signIn = new SignIn();
+
+            if (!isValid(mdp)){
+                JOptionPane.showMessageDialog(this, "Mdp Non valide");
+                return ;
+            }
+
+            signIn.ajoutUtilisateur(mdp, id);
+
+            JOptionPane.showMessageDialog(this, "Modification du compte réussi !");
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, e.getMessage());
+        }
     }
 
     private void ouvrirConnexion() throws Exception {
