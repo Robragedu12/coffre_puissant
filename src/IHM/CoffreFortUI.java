@@ -1,5 +1,9 @@
 package IHM;
+
+import auth.Controleur;
 import auth.SignIn;
+import reseau.AdresseServeurAuto;
+import reseau.Serveur;
 
 import javax.security.auth.callback.*;
 import javax.security.auth.login.LoginContext;
@@ -25,15 +29,12 @@ public class CoffreFortUI extends JFrame {
     }
 
     public CoffreFortUI() {
-
-        // Fenêtre principale
         setTitle("Coffre fort numérique");
         setSize(600, 500);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
         setResizable(false);
 
-        // Panel principal
         JPanel panel = new JPanel(new GridBagLayout());
         panel.setBackground(Color.WHITE);
         panel.setBorder(BorderFactory.createLineBorder(Color.BLACK, 4));
@@ -44,10 +45,11 @@ public class CoffreFortUI extends JFrame {
 
         // Titre
         JLabel titre = new JLabel("Coffre fort numérique");
+        titre.setFont(titre.getFont().deriveFont(Font.BOLD, 24f));
 
         gbc.gridy = 0;
         gbc.insets = new Insets(50, 10, 70, 10);
-        panel.add(titre);
+        panel.add(titre, gbc);
 
         // Bouton connexion
         JButton btnConnexion = new JButton("Connexion");
@@ -78,12 +80,7 @@ public class CoffreFortUI extends JFrame {
             try {
                 ouvrirConnexion();
             } catch (LoginException ex) {
-                JOptionPane.showMessageDialog(
-                        this,
-                        ex.getMessage(),
-                        "Erreur",
-                        JOptionPane.ERROR_MESSAGE
-                );
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Erreur", JOptionPane.ERROR_MESSAGE);
             } catch (Exception ex) {
                 throw new RuntimeException(ex);
             }
@@ -115,6 +112,7 @@ public class CoffreFortUI extends JFrame {
                 );
             }
 
+            creeConnexion();
         });
 
 
@@ -218,15 +216,12 @@ public class CoffreFortUI extends JFrame {
     }
 
     private void ouvrirConnexion() throws Exception {
-
         JTextField champId = new JTextField(15);
         JPasswordField champMdp = new JPasswordField(15);
 
         JPanel panel = new JPanel(new GridLayout(2, 2, 10, 10));
-
         panel.add(new JLabel("Identifiant :"));
         panel.add(champId);
-
         panel.add(new JLabel("Mot de passe :"));
         panel.add(champMdp);
 
@@ -239,25 +234,18 @@ public class CoffreFortUI extends JFrame {
         );
 
         if (resultat == JOptionPane.OK_OPTION) {
-
             String id = champId.getText();
             char[] mdp = champMdp.getPassword();
 
             try {
-                System.setProperty(
-                        "java.security.auth.login.config",
-                        "jaas.config"
-                );
+                System.setProperty("java.security.auth.login.config", "jaas.config");
 
                 CallbackHandler handler = callbacks -> {
                     for (Callback callback : callbacks) {
-
                         if (callback instanceof NameCallback nc) {
                             nc.setName(id);
-
                         } else if (callback instanceof PasswordCallback pc) {
                             pc.setPassword(mdp);
-
                         } else {
                             throw new UnsupportedCallbackException(callback);
                         }
@@ -265,23 +253,39 @@ public class CoffreFortUI extends JFrame {
                 };
 
                 LoginContext lc = new LoginContext("MonAppAuth", handler);
-
                 lc.login();
 
                 JOptionPane.showMessageDialog(this, "Connexion réussie !");
                 dispose();
-                SwingUtilities.invokeLater(() -> new GestionnaireFichiers(id).setVisible(true));
+
+                final int portServeur = 12345;
+
+                new Thread(() -> {
+                    System.out.println("[IHM] Démarrage automatique du serveur...");
+                    Serveur.lancerServeur(portServeur);
+                }).start();
+
+                Thread.sleep(600);
+
+                String ipDetectee = AdresseServeurAuto.getIPv4("Intel");
+                if (ipDetectee == null) {
+                    ipDetectee = "127.0.0.1";
+                }
+
+                final String ipFinale = ipDetectee;
+
+                // Connexion directe du client sur l'IP réseau détectée (10.163.3.18)
+                SwingUtilities.invokeLater(() -> new GestionnaireFichiers(id, ipFinale, portServeur).setVisible(true));
+
             } catch (LoginException ex) {
-
-                JOptionPane.showMessageDialog(this, ex.getMessage());
-
+                JOptionPane.showMessageDialog(this, "Échec d'authentification : " + ex.getMessage(), "Erreur", JOptionPane.ERROR_MESSAGE);
             } finally {
                 java.util.Arrays.fill(mdp, '\0');
             }
         }
     }
 
-    private void creeConnexion(){
+    private void creeConnexion() {
         JTextField champId = new JTextField(15);
         JPasswordField champMdp = new JPasswordField(15);
 
@@ -301,26 +305,34 @@ public class CoffreFortUI extends JFrame {
                 JOptionPane.PLAIN_MESSAGE
         );
 
-        try{
-            String id = champId.getText();
-            String mdp = champMdp.getText();
+        if (resultat != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        try {
+            String id = champId.getText().trim();
+            String mdp = new String(champMdp.getPassword());
             SignIn signIn = new SignIn();
 
-            if (signIn.obtenirId().contains(id)){
-                JOptionPane.showMessageDialog(this, "Id déjà utilisé");
-                return ;
+            if (id.isEmpty() || mdp.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Champs requis vides.", "Erreur", JOptionPane.WARNING_MESSAGE);
+                return;
             }
 
-            if (!isValid(mdp)){
-                JOptionPane.showMessageDialog(this, "Mdp Non valide");
-                return ;
+            if (signIn.obtenirId().contains(id)) {
+                JOptionPane.showMessageDialog(this, "Identifiant déjà utilisé.", "Erreur", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+
+            if (!isValid(mdp)) {
+                JOptionPane.showMessageDialog(this, "Le mot de passe doit faire 8 caractères min, inclure une majuscule, une minuscule, un chiffre et un caractère spécial.", "Mot de passe invalide", JOptionPane.WARNING_MESSAGE);
+                return;
             }
 
             signIn.ajoutUtilisateur(mdp, id);
-
-            JOptionPane.showMessageDialog(this, "Création du compte réussi !");
+            JOptionPane.showMessageDialog(this, "Création du compte réussie !");
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, e.getMessage());
+            JOptionPane.showMessageDialog(this, "Erreur : " + e.getMessage(), "Erreur", JOptionPane.ERROR_MESSAGE);
         }
     }
 
