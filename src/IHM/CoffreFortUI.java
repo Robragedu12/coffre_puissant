@@ -1,43 +1,26 @@
 package IHM;
 
 import reseau.ClientReseau;
-import reseau.Serveur;
 
 import javax.swing.*;
 import java.awt.*;
 import javax.net.ssl.SSLException;
 import java.net.ConnectException;
 import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicBoolean;
 
+/**
+ * Fenêtre d'accueil permettant de se connecter ou de créer un compte.
+ *
+ * L'interface agit comme client : le serveur doit être démarré séparément.
+ */
 public class CoffreFortUI extends JFrame {
 
     private static final int PORT_SERVEUR = 12345;
-    /** Le serveur est embarqué : on s'y connecte en local (le certificat couvre toujours 127.0.0.1).
-     *  Pour viser un autre poste : -Dcoffre.hote=IP (le certificat doit alors contenir cette IP). */
+    /** Pour viser un autre poste : -Dcoffre.hote=IP (le certificat doit alors contenir cette IP). */
     private static final String HOTE = System.getProperty("coffre.hote", "127.0.0.1");
-    private static final AtomicBoolean serveurDemarre = new AtomicBoolean(false);
 
-    /** Démarre le serveur embarqué une seule fois (TLS + authentification côté serveur). */
-    private static void demarrerServeur() {
-        if (serveurDemarre.compareAndSet(false, true)) {
-            Thread t = new Thread(() -> {
-                System.out.println("[IHM] Démarrage automatique du serveur...");
-                Serveur.lancerServeur(PORT_SERVEUR);
-            }, "serveur");
-            t.setDaemon(true);
-            t.start();
-        }
-    }
-
+    /** Construit et affiche la fenêtre d'accueil. */
     public CoffreFortUI() {
-        demarrerServeur();
-        String erreurServeur = Serveur.attendreDemarrage(4000);
-        if (erreurServeur != null) {
-            JOptionPane.showMessageDialog(null, "Le serveur n'a pas pu démarrer :\n\n" + erreurServeur,
-                    "Erreur serveur", JOptionPane.ERROR_MESSAGE);
-        }
-
         setTitle("Coffre fort numérique");
         setSize(600, 500);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -76,12 +59,17 @@ public class CoffreFortUI extends JFrame {
         setVisible(true);
     }
 
+    /**
+     * Convertit une exception réseau ou TLS en message destiné à l'utilisateur.
+     *
+     * @param ex exception rencontrée pendant la communication avec le serveur
+     * @return message d'erreur compréhensible
+     */
     static String messageErreur(Exception ex) {
         String detail = ex.getMessage() != null ? ex.getMessage() : ex.toString();
         if (ex instanceof ConnectException) {
-            String cause = Serveur.attendreDemarrage(0);
             return "Impossible de joindre le serveur."
-                    + (cause != null ? "\nCause : " + cause : "\nVérifiez qu'il est démarré.");
+                    + "\nLancez demarrer_serveur.bat sur l'ordinateur serveur.";
         }
         if (ex instanceof SSLException) {
             String bas = detail.toLowerCase();
@@ -94,6 +82,7 @@ public class CoffreFortUI extends JFrame {
         return detail;
     }
 
+    /** Demande les identifiants et ouvre une session auprès du serveur. */
     private void ouvrirConnexion() {
         JTextField champId = new JTextField(15);
         JPasswordField champMdp = new JPasswordField(15);
@@ -133,6 +122,7 @@ public class CoffreFortUI extends JFrame {
         }).start();
     }
 
+    /** Demande les informations nécessaires et crée un compte sur le serveur. */
     private void creeConnexion() {
         JTextField champId = new JTextField(15);
         JPasswordField champMdp = new JPasswordField(15);
@@ -185,6 +175,11 @@ public class CoffreFortUI extends JFrame {
         }).start();
     }
 
+    /**
+     * Lance l'interface graphique sur le thread de traitement Swing.
+     *
+     * @param args arguments de lancement, non utilisés
+     */
     public static void main(String[] args) {
         SwingUtilities.invokeLater(CoffreFortUI::new);
     }

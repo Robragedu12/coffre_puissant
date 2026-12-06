@@ -10,10 +10,17 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Stockage serveur : ne contient que des octets chiffrés et des noms chiffrés. */
+/**
+ * Gère les fichiers chiffrés et leurs métadonnées sur le serveur.
+ *
+ * Le stockage ne manipule pas le contenu en clair. Chaque utilisateur dispose
+ * de son propre répertoire sous la racine configurée.
+ */
 public class Stockage {
 
+    /** Signale une erreur de validation ou d'accès au stockage. */
     public static class ErreurStockage extends Exception {
+        /** Crée une erreur de stockage avec un message explicatif. */
         public ErreurStockage(String message) {
             super(message);
         }
@@ -24,10 +31,12 @@ public class Stockage {
     private static final Pattern NOM = Pattern.compile("^[A-Za-z0-9+/=]{1,2048}$");
     private static final Pattern LIGNE_META = Pattern.compile("^[A-Za-z0-9+/=]{1,2048};" + UUID_ENC + ";[0-9]+$");
 
+    /** Retourne la racine de stockage configurée pour les coffres utilisateurs. */
     public static Path racine() {
         return Paths.get(System.getProperty("coffre.stockage", "stockage_serveur/coffres"));
     }
 
+    /** Vérifie le format Base64 du nom de fichier chiffré. */
     public static boolean nomValide(String nomChiffreBase64) {
         return nomChiffreBase64 != null && NOM.matcher(nomChiffreBase64).matches();
     }
@@ -46,6 +55,16 @@ public class Stockage {
         return dossierUser.resolve(idStockage);
     }
 
+    /**
+     * Enregistre le contenu chiffré et ajoute ses métadonnées.
+     *
+     * @param utilisateur identifiant du propriétaire
+     * @param nomChiffreBase64 nom chiffré encodé en Base64
+     * @param donneesChiffrees contenu déjà chiffré
+     * @return identifiant de stockage généré
+     * @throws ErreurStockage si l'utilisateur ou le nom est invalide
+     * @throws IOException si les fichiers ne peuvent pas être écrits
+     */
     public static synchronized String sauvegarderFichier(String utilisateur, String nomChiffreBase64, byte[] donneesChiffrees)
             throws ErreurStockage, IOException {
         if (!nomValide(nomChiffreBase64)) throw new ErreurStockage("Nom de fichier invalide.");
@@ -59,12 +78,29 @@ public class Stockage {
         return idStockage;
     }
 
+    /**
+     * Lit le contenu chiffré d'un fichier appartenant à l'utilisateur.
+     *
+     * @param utilisateur identifiant du propriétaire
+     * @param idStockage identifiant de stockage
+     * @return octets chiffrés du fichier
+     * @throws ErreurStockage si l'utilisateur ou l'identifiant est invalide, ou si le fichier est absent
+     * @throws IOException si le fichier ne peut pas être lu
+     */
     public static byte[] lireFichier(String utilisateur, String idStockage) throws ErreurStockage, IOException {
         Path chemin = fichier(dossier(utilisateur), idStockage);
         if (!Files.isRegularFile(chemin)) throw new ErreurStockage("Fichier introuvable sur le serveur.");
         return Files.readAllBytes(chemin);
     }
 
+    /**
+     * Lit les métadonnées valides des fichiers d'un utilisateur.
+     *
+     * @param utilisateur identifiant du propriétaire
+     * @return lignes de métadonnées valides, ou liste vide si aucune n'existe
+     * @throws ErreurStockage si l'identifiant utilisateur est invalide
+     * @throws IOException si le fichier de métadonnées ne peut pas être lu
+     */
     public static synchronized List<String> listerFichiers(String utilisateur) throws ErreurStockage, IOException {
         Path meta = dossier(utilisateur).resolve("metadata.txt");
         if (!Files.exists(meta)) return Collections.emptyList();
@@ -75,6 +111,15 @@ public class Stockage {
         return valides;
     }
 
+    /**
+     * Supprime un fichier et retire ses métadonnées.
+     *
+     * @param utilisateur identifiant du propriétaire
+     * @param idStockage identifiant de stockage
+     * @return true si le fichier ou ses métadonnées ont été supprimés
+     * @throws ErreurStockage si l'utilisateur ou l'identifiant est invalide
+     * @throws IOException si le fichier ou les métadonnées ne peuvent pas être modifiés
+     */
     public static synchronized boolean supprimerFichier(String utilisateur, String idStockage) throws ErreurStockage, IOException {
         Path dossierUser = dossier(utilisateur);
         boolean fichierSupprime = Files.deleteIfExists(fichier(dossierUser, idStockage));

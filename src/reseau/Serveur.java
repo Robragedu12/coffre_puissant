@@ -9,10 +9,17 @@ import javax.security.auth.login.LoginContext;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -21,12 +28,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Serveur TLS. Une session = une connexion authentifiée :
- *  - seules les commandes INSCRIRE et AUTH sont acceptées sans session ;
- *  - l'identité de l'utilisateur est celle de la connexion, jamais celle envoyée par le client.
+ * Serveur TLS de l'application.
+ *
+ * Chaque connexion authentifiée constitue une session. Avant authentification,
+ * seules la création de compte et l'authentification sont accessibles ; l'identité
+ * utilisée ensuite provient de la session.
  */
 public class Serveur {
 
+    private static final Path FICHIER_JOURNAL = Path.of("serveur.log");
+    private static final DateTimeFormatter FORMAT_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final int MAX_CLIENTS = 8;
     private static final int DELAI_AVANT_AUTH_MS = 30_000;
     private static final int DELAI_SESSION_MS = 30 * 60 * 1000;
@@ -44,25 +55,47 @@ public class Serveur {
     private static final CountDownLatch PRET = new CountDownLatch(1);
     private static volatile String erreurDemarrage;
 
-    /**
-     * Attend que le serveur ait démarré (ou échoué).
-     * @return null si tout va bien, sinon la cause de l'échec du démarrage.
-     */
-    public static String attendreDemarrage(long delaiMs) {
+    private static synchronized void journaliser(String message) {
+        String ligne = LocalDateTime.now().format(FORMAT_DATE) + " - " + message + System.lineSeparator();
         try {
-            PRET.await(delaiMs, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            Files.writeString(FICHIER_JOURNAL, ligne, StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Impossible d'écrire dans " + FICHIER_JOURNAL.toAbsolutePath(), e);
         }
-        return erreurDemarrage;
     }
 
-    /** Démarre sur TOUTES les interfaces (accessible en 127.0.0.1 et depuis le réseau local). */
-    public static void lancerServeur(int port) {
-        lancerServeur(port, null);
+    /**
+     * Point d'entrée du serveur.
+     */
+    public static void main(String[] args) {
+        int port = 12345;
+        String ip = null;
+
+        for (int i = 0; i < args.length; i++) {
+            if ("--port".equals(args[i]) && i + 1 < args.length) {
+                port = Integer.parseInt(args[++i]);
+            } else if ("--ip".equals(args[i]) && i + 1 < args.length) {
+                ip = args[++i];
+            } else if ("--aide".equals(args[i]) || "-h".equals(args[i])) {
+                System.out.println("Usage : java -jar coffre-serveur.jar [--port 12345] [--ip ADRESSE]");
+                System.out.println("Sans --ip, le serveur ecoute sur toutes les interfaces.");
+                return;
+            }
+        }
+
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Port invalide : " + port);
+        }
+        lancerServeur(port, ip);
     }
 
-    /** @param ip adresse d'écoute, ou null pour toutes les interfaces */
+    /**
+     * Démarre le serveur sur une adresse précise ou sur toutes les interfaces.
+     *
+     * @param port port d'écoute
+     * @param ip adresse d'écoute, ou null pour toutes les interfaces
+     */
     public static void lancerServeur(int port, String ip) {
         if (System.getProperty("java.security.auth.login.config") == null) {
             System.setProperty("java.security.auth.login.config", "jaas.config");
@@ -73,7 +106,7 @@ public class Serveur {
             return t;
         });
         try (SSLServerSocket s = TlsUtil.serveur(port, ip == null ? null : InetAddress.getByName(ip))) {
-            System.out.println("[Serveur] Démarré (TLS) sur " + (ip == null ? "toutes les interfaces" : ip) + ":" + port);
+            journaliser("[Serveur] Démarré (TLS) sur " + (ip == null ? "toutes les interfaces" : ip) + ":" + port);
             PRET.countDown();
             while (!s.isClosed()) {
                 Socket c = s.accept();
@@ -86,7 +119,7 @@ public class Serveur {
             } else {
                 erreurDemarrage = e.getMessage() != null ? e.getMessage() : e.toString();
             }
-            System.err.println("[Serveur] Arrêt : " + erreurDemarrage);
+            journaliser("[Serveur] Arrêt : " + erreurDemarrage);
             PRET.countDown();
         }
     }
@@ -130,7 +163,7 @@ public class Serveur {
                         } else if (Validation.loginValide(l) && Validation.secretAuthValide(secret) && authentifier(l, secret)) {
                             login = l;
                             c.setSoTimeout(DELAI_SESSION_MS);
-                            System.out.println("[Serveur] Session ouverte pour '" + login + "'");
+                            journaliser("[Serveur] Session ouverte pour '" + login + "'");
                             Trame.ecrire(out, "OK");
                         } else {
                             Thread.sleep(400); // freine les essais
@@ -152,7 +185,7 @@ public class Serveur {
                 }
             }
         } catch (Exception e) {
-            System.out.println("[Serveur] Fin de communication : " + e.getMessage());
+            journaliser("[Serveur] Fin de communication : " + e.getMessage());
         }
     }
 
@@ -180,7 +213,7 @@ public class Serveur {
                         Trame.ecrire(out, "ERREUR : données invalides");
                     } else {
                         String id = Stockage.sauvegarderFichier(login, nom, chiffre);
-                        System.out.println("[Serveur] Fichier chiffré stocké pour '" + login + "' -> " + id);
+                        journaliser("[Serveur] Fichier chiffré stocké pour '" + login + "' -> " + id);
                         Trame.ecrire(out, id);
                     }
                 }
@@ -225,7 +258,7 @@ public class Serveur {
         } catch (javax.security.auth.login.LoginException e) {
             return false;
         } catch (Exception e) {
-            System.err.println("[Serveur] Erreur JAAS (jaas.config ?) : " + e);
+            journaliser("[Serveur] Erreur JAAS (jaas.config ?) : " + e);
             return false;
         } finally {
             java.util.Arrays.fill(s, '\0');

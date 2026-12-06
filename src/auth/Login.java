@@ -9,8 +9,11 @@ import java.security.Principal;
 import java.util.Map;
 
 /**
- * Module JAAS exécuté CÔTÉ SERVEUR.
- * Le "mot de passe" reçu par le callback est le secret d'authentification dérivé par le client.
+ * Module JAAS d'authentification exécuté côté serveur.
+ *
+ * Le secret reçu par le callback est dérivé par le client. Le module le
+ * vérifie contre le hachage enregistré et ajoute l'identité authentifiée au
+ * sujet JAAS.
  */
 public class Login implements LoginModule {
 
@@ -20,6 +23,7 @@ public class Login implements LoginModule {
     private String username;
     private Principal userPrincipal;
 
+    /** Initialise le module avec le sujet JAAS et le gestionnaire de callbacks. */
     @Override
     public void initialize(Subject subject, CallbackHandler callbackHandler,
                            Map<String, ?> sharedState, Map<String, ?> options) {
@@ -27,6 +31,7 @@ public class Login implements LoginModule {
         this.callbackHandler = callbackHandler;
     }
 
+    /** Vérifie les identifiants transmis par JAAS. */
     @Override
     public boolean login() throws LoginException {
         if (callbackHandler == null) throw new LoginException("Configuration JAAS incomplète");
@@ -61,6 +66,7 @@ public class Login implements LoginModule {
         }
     }
 
+    /** Ajoute l'identité authentifiée au sujet JAAS. */
     @Override
     public boolean commit() {
         if (!succeeded) return false;
@@ -69,6 +75,7 @@ public class Login implements LoginModule {
         return true;
     }
 
+    /** Annule l'authentification en cours et nettoie l'identité associée. */
     @Override
     public boolean abort() {
         if (!succeeded) return false;
@@ -76,6 +83,7 @@ public class Login implements LoginModule {
         return true;
     }
 
+    /** Retire du sujet l'identité établie par ce module. */
     @Override
     public boolean logout() {
         if (userPrincipal != null) subject.getPrincipals().remove(userPrincipal);

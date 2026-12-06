@@ -1,1 +1,0 @@
-Message secret : le serveur ne possède aucune clé.

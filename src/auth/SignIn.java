@@ -12,17 +12,31 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** Gestion de users.json (côté serveur). Stocke uniquement des hachages. */
+/**
+ * Gère les comptes enregistrés côté serveur.
+ *
+ * Le fichier users.json ne contient que des hachages de secrets
+ * d'authentification.
+ */
 public class SignIn {
 
     private static final Object VERROU = new Object();
     private static final Pattern PAIRE = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"([^\"]+)\"");
 
+    /** Retourne le chemin du fichier des comptes, éventuellement configuré par propriété système. */
     public static Path cheminUsers() {
         return Path.of(System.getProperty("coffre.users", "users.json"));
     }
 
-    /** @return false si l'identifiant est invalide ou déjà utilisé. */
+    /**
+     * Crée un compte après validation de l'identifiant et du secret.
+     *
+     * @param login identifiant du compte
+     * @param secretAuth secret d'authentification dérivé par le client
+     * @return true si le compte a été créé, false si les données
+     *         sont invalides ou si l'identifiant existe déjà
+     * @throws IOException si le fichier des comptes ne peut pas être lu ou écrit
+     */
     public boolean creerUtilisateur(String login, String secretAuth) throws IOException {
         if (!Validation.loginValide(login) || !Validation.secretAuthValide(secretAuth)) return false;
         String hash;
@@ -40,6 +54,12 @@ public class SignIn {
         }
     }
 
+    /**
+     * Lit les comptes enregistrés.
+     *
+     * @return association entre identifiants et hachages
+     * @throws IOException si le fichier existe mais ne peut pas être lu
+     */
     public static Map<String, String> lireUtilisateurs() throws IOException {
         Map<String, String> map = new LinkedHashMap<>();
         Path f = cheminUsers();
@@ -49,6 +69,10 @@ public class SignIn {
         return map;
     }
 
+    /**
+     * Écrit les comptes dans un fichier temporaire, puis remplace le fichier
+     * principal.
+     */
     private static void ecrireUtilisateurs(Map<String, String> users) throws IOException {
         String entrees = users.entrySet().stream()
                 .map(e -> "  \"" + e.getKey() + "\": \"" + e.getValue() + "\"")
@@ -61,9 +85,5 @@ public class SignIn {
         } catch (AtomicMoveNotSupportedException e) {
             Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING);
         }
-    }
-
-    public List<String> obtenirId() throws IOException {
-        return new ArrayList<>(lireUtilisateurs().keySet());
     }
 }

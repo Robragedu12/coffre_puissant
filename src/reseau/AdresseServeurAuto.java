@@ -3,11 +3,16 @@ package reseau;
 import java.net.*;
 import java.util.*;
 
+/** Recherche des adresses réseau des interfaces disponibles. */
 public class AdresseServeurAuto {
 
     /**
-     * Cherche la première adresse IPv4 de l'interface dont le displayName contient partialName.
-     * @return L'adresse IPv4 sous forme de chaîne, ou null si aucune trouvée.
+     * Cherche la première adresse IPv4 d'une interface dont le nom contient
+     * le texte fourni.
+     *
+     * @param partialName texte à rechercher dans le nom de l'interface
+     * @return adresse IPv4, ou null si aucune interface ne correspond
+     * @throws SocketException si le système ne peut pas énumérer les interfaces
      */
     public static String getIPv4(String partialName) throws SocketException {
         Enumeration<NetworkInterface> nets = NetworkInterface.getNetworkInterfaces();

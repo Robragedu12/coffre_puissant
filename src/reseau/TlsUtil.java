@@ -13,9 +13,11 @@ import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 
 /**
- * TLS : le serveur présente un certificat (serveur.p12), le client le vérifie avec son
- * truststore (truststore.p12) ET vérifie que l'adresse correspond au certificat.
- * Mot de passe des magasins : variable d'environnement COFFRE_KS_PASS (défaut de dev : "changeit").
+ * Construit les sockets TLS du client et du serveur.
+ *
+ * Le serveur utilise son keystore PKCS#12. Le client valide la chaîne de
+ * confiance à l'aide du truststore et vérifie que le nom d'hôte correspond
+ * au certificat.
  */
 public final class TlsUtil {
 
@@ -23,10 +25,12 @@ public final class TlsUtil {
 
     private TlsUtil() {}
 
+    /** Retourne le chemin du keystore configuré pour le serveur. */
     public static Path cheminKeystore() {
         return Path.of(System.getProperty("coffre.keystore", "serveur.p12"));
     }
 
+    /** Retourne le chemin du truststore configuré pour le client. */
     public static Path cheminTruststore() {
         return Path.of(System.getProperty("coffre.truststore", "truststore.p12"));
     }
@@ -49,6 +53,15 @@ public final class TlsUtil {
         return ks;
     }
 
+    /**
+     * Crée une socket serveur TLS.
+     *
+     * @param port port d'écoute
+     * @param adr adresse locale, ou null pour toutes les interfaces
+     * @return socket serveur prête à accepter des connexions
+     * @throws IOException si le keystore est absent ou illisible
+     * @throws GeneralSecurityException si le keystore ou la configuration TLS est invalide
+     */
     public static SSLServerSocket serveur(int port, InetAddress adr) throws IOException, GeneralSecurityException {
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(charger(cheminKeystore()), motDePasseMagasin());
@@ -59,6 +72,15 @@ public final class TlsUtil {
         return ss;
     }
 
+    /**
+     * Établit une connexion TLS et vérifie le certificat du serveur.
+     *
+     * @param hote nom d'hôte ou adresse du serveur
+     * @param port port du serveur
+     * @return socket TLS après établissement de la connexion sécurisée
+     * @throws IOException si la connexion ou la négociation TLS échoue
+     * @throws GeneralSecurityException si le truststore ou la configuration TLS est invalide
+     */
     public static SSLSocket client(String hote, int port) throws IOException, GeneralSecurityException {
         TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         tmf.init(charger(cheminTruststore()));

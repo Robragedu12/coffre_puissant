@@ -14,6 +14,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 
+/**
+ * Interface de gestion des fichiers chiffrés associés à une session.
+ *
+ * Les opérations réseau sont exécutées en arrière-plan pour préserver la
+ * réactivité de l'interface.
+ */
 public class GestionnaireFichiers extends JFrame {
 
     private final ClientReseau client;
@@ -22,6 +28,12 @@ public class GestionnaireFichiers extends JFrame {
     private final DefaultListModel<FichierDistant> modele = new DefaultListModel<>();
     private final JList<FichierDistant> liste = new JList<>(modele);
 
+    /**
+     * Crée la fenêtre de gestion et charge la liste des fichiers du compte.
+     *
+     * @param client client réseau authentifié utilisé pour les opérations
+     * @param login identifiant du compte connecté
+     */
     public GestionnaireFichiers(ClientReseau client, String login) {
         super("Gestionnaire de fichiers sécurisé");
         this.client = client;
@@ -74,10 +86,12 @@ public class GestionnaireFichiers extends JFrame {
         rafraichirListe();
     }
 
+    /** Affiche une erreur sur le thread Swing. */
     private void erreur(String titre, String message) {
         SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, message, titre, JOptionPane.ERROR_MESSAGE));
     }
 
+    /** Ouvre un sélecteur puis envoie le fichier choisi au serveur. */
     private void actionAjouter() {
         JFileChooser chooser = new JFileChooser();
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
@@ -95,6 +109,7 @@ public class GestionnaireFichiers extends JFrame {
         }).start();
     }
 
+    /** Récupère le fichier sélectionné et propose son enregistrement ou son affichage. */
     private void actionObtenir() {
         FichierDistant f = liste.getSelectedValue();
         if (f == null) {
@@ -141,6 +156,7 @@ public class GestionnaireFichiers extends JFrame {
         }
     }
 
+    /** Demande confirmation avant de supprimer du serveur le fichier sélectionné. */
     private void actionSupprimer() {
         FichierDistant f = liste.getSelectedValue();
         if (f == null) {
@@ -161,6 +177,7 @@ public class GestionnaireFichiers extends JFrame {
         }).start();
     }
 
+    /** Recharge la liste des fichiers sans bloquer l'interface. */
     private void rafraichirListe() {
         new Thread(() -> {
             try {
@@ -176,6 +193,7 @@ public class GestionnaireFichiers extends JFrame {
     }
 
     private static class LigneRenderer implements ListCellRenderer<FichierDistant> {
+        /** Construit une ligne présentant le nom et la taille d'un fichier distant. */
         @Override
         public Component getListCellRendererComponent(JList<? extends FichierDistant> list, FichierDistant v,
                                                       int index, boolean selected, boolean focus) {

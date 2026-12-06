@@ -12,11 +12,11 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 
 /**
- * Chiffre/déchiffre avec une clé AES-256 dérivée du mot de passe. Aucune clé n'est stockée.
- *  - Contenu des fichiers : clé dérivée avec un sel aléatoire par fichier.
- *    Format du blob : [sel 16][iv 12][chiffré + tag GCM 16]
- *  - Noms de fichiers : une clé par session (sel "coffre-noms:login"), calculée une seule fois.
- *    Format : [iv 12][chiffré + tag GCM 16]
+ * Chiffre et déchiffre le contenu ainsi que les noms des fichiers.
+ *
+ * Les données utilisent AES-256. La clé du contenu est dérivée du mot
+ * de passe avec un sel aléatoire par fichier. Les noms utilisent une clé
+ * dérivée séparément pour chaque compte. Aucune clé n'est enregistrée.
  */
 public class CryptoCoffre {
 
@@ -38,6 +38,14 @@ public class CryptoCoffre {
         }
     }
 
+    /**
+     * Chiffre le contenu avec un sel et un vecteur d'initialisation aléatoires.
+     *
+     * @param clair contenu en clair
+     * @param mdp mot de passe utilisé pour dériver la clé
+     * @return données chiffrées préfixées du sel et du vecteur d'initialisation
+     * @throws GeneralSecurityException si le chiffrement ou la dérivation échoue
+     */
     public static byte[] chiffrer(byte[] clair, char[] mdp) throws GeneralSecurityException {
         byte[] salt = new byte[SALT_LEN];
         byte[] iv = new byte[IV_LEN];
@@ -55,7 +63,14 @@ public class CryptoCoffre {
         return blob;
     }
 
-    /** Lève AEADBadTagException si mauvais mot de passe ou données modifiées. */
+    /**
+     * Déchiffre le contenu et vérifie son intégrité.
+     *
+     * @param blob contenu chiffré au format produit par la méthode chiffrer
+     * @param mdp mot de passe utilisé pour dériver la clé
+     * @return contenu en clair
+     * @throws GeneralSecurityException si le format, le mot de passe ou l'intégrité est invalide
+     */
     public static byte[] dechiffrer(byte[] blob, char[] mdp) throws GeneralSecurityException {
         if (blob.length < SURCOUT) throw new GeneralSecurityException("Données invalides");
         byte[] salt = Arrays.copyOfRange(blob, 0, SALT_LEN);
@@ -66,11 +81,26 @@ public class CryptoCoffre {
         return c.doFinal(blob, SALT_LEN + IV_LEN, blob.length - SALT_LEN - IV_LEN);
     }
 
-    /** Clé servant à chiffrer les noms de fichiers (dérivée une fois par session). */
+    /**
+     * Dérive la clé dédiée au chiffrement des noms de fichiers d'un compte.
+     *
+     * @param mdp mot de passe utilisateur
+     * @param login identifiant du compte
+     * @return clé AES du compte
+     * @throws GeneralSecurityException si la dérivation échoue
+     */
     public static SecretKey cleNoms(char[] mdp, String login) throws GeneralSecurityException {
         return deriveKey(mdp, ("coffre-noms:" + login).getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Chiffre des données avec une clé existante et un vecteur aléatoire.
+     *
+     * @param clair données en clair
+     * @param cle clé AES
+     * @return vecteur d'initialisation suivi des données chiffrées et du tag
+     * @throws GeneralSecurityException si le chiffrement échoue
+     */
     public static byte[] chiffrerAvecCle(byte[] clair, SecretKey cle) throws GeneralSecurityException {
         byte[] iv = new byte[IV_LEN];
         RNG.nextBytes(iv);
@@ -83,6 +113,14 @@ public class CryptoCoffre {
         return blob;
     }
 
+    /**
+     * Déchiffre des données protégées avec une clé existante.
+     *
+     * @param blob données chiffrées au format produit par la méthode chiffrerAvecCle
+     * @param cle clé AES
+     * @return données en clair
+     * @throws GeneralSecurityException si le format ou l'intégrité est invalide
+     */
     public static byte[] dechiffrerAvecCle(byte[] blob, SecretKey cle) throws GeneralSecurityException {
         if (blob.length < IV_LEN + TAG_BITS / 8) throw new GeneralSecurityException("Données invalides");
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");

@@ -35,3 +35,6 @@ truststore.p12
 users.json
 users.json.tmp
 stockage_serveur/
+build/
+*.jar
+serveur.log

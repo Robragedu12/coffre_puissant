@@ -18,11 +18,15 @@ import java.util.Base64;
 import java.util.List;
 
 /**
- * Client réseau : une connexion TLS persistante = une session.
- * Le mot de passe sert uniquement localement (secret d'authentification + clés AES) et n'est jamais envoyé.
+ * Client du protocole réseau sécurisé.
+ *
+ * Une connexion TLS persistante représente une session. Le mot de passe
+ * reste côté client et sert à dériver les secrets d'authentification et de
+ * chiffrement.
  */
 public class ClientReseau implements AutoCloseable {
 
+    /** Métadonnées d'un fichier chiffré présent sur le serveur. */
     public record FichierDistant(String nom, String id, long taille) {}
 
     private final SSLSocket socket;
@@ -33,6 +37,13 @@ public class ClientReseau implements AutoCloseable {
     private char[] motDePasse;
     private SecretKey cleNoms;
 
+    /**
+     * Ouvre une connexion TLS au serveur.
+     *
+     * @param ip nom d'hôte ou adresse du serveur
+     * @param port port du serveur
+     * @throws IOException si la connexion ou l'établissement TLS échoue
+     */
     public ClientReseau(String ip, int port) throws IOException {
         try {
             socket = TlsUtil.client(ip, port);
@@ -44,6 +55,14 @@ public class ClientReseau implements AutoCloseable {
         out = new BufferedOutputStream(socket.getOutputStream(), 65536);
     }
 
+    /**
+     * Crée un compte sur le serveur.
+     *
+     * @param login identifiant souhaité
+     * @param mdp mot de passe utilisateur, utilisé localement pour dériver le secret
+     * @throws IOException si les données sont invalides ou si le serveur refuse la création
+     * @throws GeneralSecurityException si la dérivation cryptographique échoue
+     */
     public synchronized void inscrire(String login, char[] mdp) throws IOException, GeneralSecurityException {
         if (!Validation.loginValide(login)) {
             throw new IOException("Identifiant invalide (3 à 32 caractères : minuscules, chiffres, - et _).");
@@ -57,6 +76,14 @@ public class ClientReseau implements AutoCloseable {
         exigerOk(lireStatut());
     }
 
+    /**
+     * Authentifie la connexion et conserve les éléments requis pour la session.
+     *
+     * @param login identifiant du compte
+     * @param mdp mot de passe utilisateur
+     * @throws IOException si l'authentification échoue ou si la connexion est interrompue
+     * @throws GeneralSecurityException si la dérivation cryptographique échoue
+     */
     public synchronized void authentifier(String login, char[] mdp) throws IOException, GeneralSecurityException {
         if (!Validation.loginValide(login) || mdp == null || mdp.length == 0) {
             throw new IOException("Identifiant ou mot de passe incorrect");
@@ -71,11 +98,14 @@ public class ClientReseau implements AutoCloseable {
         this.cleNoms = CryptoCoffre.cleNoms(mdp, login);
     }
 
-    public String getLogin() {
-        return login;
-    }
-
-    /** Chiffre le fichier et son nom, puis l'envoie. @return l'identifiant de stockage */
+    /**
+     * Chiffre le contenu et le nom du fichier, puis les envoie au serveur.
+     *
+     * @param fichier chemin du fichier local
+     * @return identifiant attribué au fichier par le serveur
+     * @throws IOException si la session, la lecture ou l'envoi échoue
+     * @throws GeneralSecurityException si le chiffrement échoue
+     */
     public synchronized String envoyer(Path fichier) throws IOException, GeneralSecurityException {
         exigerSession();
         if (Files.size(fichier) > Trame.TAILLE_MAX_FICHIER) {
@@ -93,6 +123,12 @@ public class ClientReseau implements AutoCloseable {
         return rep;
     }
 
+    /**
+     * Récupère les métadonnées des fichiers du compte courant.
+     *
+     * @return liste des fichiers distants
+     * @throws IOException si la session ou la réponse du serveur est invalide
+     */
     public synchronized List<FichierDistant> lister() throws IOException {
         exigerSession();
         Trame.ecrire(out, "LIST");
@@ -121,7 +157,15 @@ public class ClientReseau implements AutoCloseable {
         return liste;
     }
 
-    /** @throws javax.crypto.AEADBadTagException si le fichier a été altéré ou si le mot de passe est faux */
+    /**
+     * Télécharge et déchiffre un fichier.
+     *
+     * @param id identifiant de stockage du fichier
+     * @return contenu en clair
+     * @throws IOException si la lecture réseau échoue
+     * @throws GeneralSecurityException si le déchiffrement échoue, notamment si
+     *         le fichier a été altéré ou si le mot de passe est incorrect
+     */
     public synchronized byte[] lire(String id) throws IOException, GeneralSecurityException {
         exigerSession();
         Trame.ecrire(out, "LIRE");
@@ -132,6 +176,12 @@ public class ClientReseau implements AutoCloseable {
         return CryptoCoffre.dechiffrer(Base64.getDecoder().decode(b64), motDePasse);
     }
 
+    /**
+     * Supprime un fichier du compte courant.
+     *
+     * @param id identifiant de stockage du fichier
+     * @throws IOException si la session ou la suppression échoue
+     */
     public synchronized void supprimer(String id) throws IOException {
         exigerSession();
         Trame.ecrire(out, "SUPPRIMER");
@@ -153,6 +203,7 @@ public class ClientReseau implements AutoCloseable {
         if (login == null) throw new IllegalStateException("Aucune session ouverte.");
     }
 
+    /** Ferme la connexion et efface les secrets conservés en mémoire. */
     @Override
     public synchronized void close() {
         try {
