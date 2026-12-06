@@ -1,34 +1,43 @@
 package IHM;
 
-import auth.Controleur;
-import auth.SignIn;
-import reseau.AdresseServeurAuto;
+import reseau.ClientReseau;
 import reseau.Serveur;
 
-import javax.security.auth.callback.*;
-import javax.security.auth.login.LoginContext;
-import javax.security.auth.login.LoginException;
 import javax.swing.*;
 import java.awt.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import javax.net.ssl.SSLException;
+import java.net.ConnectException;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CoffreFortUI extends JFrame {
 
-    private static final String PASSWORD_PATTERN =
-            "^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=!])(?=\\S+$).{8,}$";
+    private static final int PORT_SERVEUR = 12345;
+    /** Le serveur est embarqué : on s'y connecte en local (le certificat couvre toujours 127.0.0.1).
+     *  Pour viser un autre poste : -Dcoffre.hote=IP (le certificat doit alors contenir cette IP). */
+    private static final String HOTE = System.getProperty("coffre.hote", "127.0.0.1");
+    private static final AtomicBoolean serveurDemarre = new AtomicBoolean(false);
 
-    private static final Pattern pattern = Pattern.compile(PASSWORD_PATTERN);
-
-    private static boolean isValid(String password) {
-        if (password == null) {
-            return false;
+    /** Démarre le serveur embarqué une seule fois (TLS + authentification côté serveur). */
+    private static void demarrerServeur() {
+        if (serveurDemarre.compareAndSet(false, true)) {
+            Thread t = new Thread(() -> {
+                System.out.println("[IHM] Démarrage automatique du serveur...");
+                Serveur.lancerServeur(PORT_SERVEUR);
+            }, "serveur");
+            t.setDaemon(true);
+            t.start();
         }
-        Matcher matcher = pattern.matcher(password);
-        return matcher.matches();
     }
 
     public CoffreFortUI() {
+        demarrerServeur();
+        String erreurServeur = Serveur.attendreDemarrage(4000);
+        if (erreurServeur != null) {
+            JOptionPane.showMessageDialog(null, "Le serveur n'a pas pu démarrer :\n\n" + erreurServeur,
+                    "Erreur serveur", JOptionPane.ERROR_MESSAGE);
+        }
+
         setTitle("Coffre fort numérique");
         setSize(600, 500);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -41,48 +50,51 @@ public class CoffreFortUI extends JFrame {
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.gridx = 0;
-        gbc.insets = new Insets(10, 10, 10, 10);
 
         JLabel titre = new JLabel("Coffre fort numérique");
         titre.setFont(titre.getFont().deriveFont(Font.BOLD, 24f));
-
         gbc.gridy = 0;
         gbc.insets = new Insets(50, 10, 70, 10);
         panel.add(titre, gbc);
 
         JButton btnConnexion = new JButton("Connexion");
         btnConnexion.setPreferredSize(new Dimension(220, 55));
-
         gbc.gridy = 1;
         gbc.insets = new Insets(0, 10, 15, 10);
         panel.add(btnConnexion, gbc);
 
         JButton btnInscription = new JButton("Créer un compte");
         btnInscription.setPreferredSize(new Dimension(220, 55));
-
         gbc.gridy = 2;
         gbc.insets = new Insets(0, 10, 10, 10);
         panel.add(btnInscription, gbc);
 
-        btnConnexion.addActionListener(e -> {
-            try {
-                ouvrirConnexion();
-            } catch (LoginException ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(), "Erreur", JOptionPane.ERROR_MESSAGE);
-            } catch (Exception ex) {
-                throw new RuntimeException(ex);
-            }
-        });
-
-        btnInscription.addActionListener(e -> {
-            creeConnexion();
-        });
+        btnConnexion.addActionListener(e -> ouvrirConnexion());
+        btnInscription.addActionListener(e -> creeConnexion());
 
         add(panel);
         setVisible(true);
     }
 
-    private void ouvrirConnexion() throws Exception {
+    static String messageErreur(Exception ex) {
+        String detail = ex.getMessage() != null ? ex.getMessage() : ex.toString();
+        if (ex instanceof ConnectException) {
+            String cause = Serveur.attendreDemarrage(0);
+            return "Impossible de joindre le serveur."
+                    + (cause != null ? "\nCause : " + cause : "\nVérifiez qu'il est démarré.");
+        }
+        if (ex instanceof SSLException) {
+            String bas = detail.toLowerCase();
+            if (bas.contains("subject alternative") || bas.contains("no name matching") || bas.contains("certificate")) {
+                return "Le certificat ne correspond pas à l'adresse du serveur (" + HOTE + ").\n"
+                        + "Régénérez-le avec generer_certificat.bat, puis relancez.\n(" + detail + ")";
+            }
+            return "Erreur de connexion sécurisée (TLS) : " + detail;
+        }
+        return detail;
+    }
+
+    private void ouvrirConnexion() {
         JTextField champId = new JTextField(15);
         JPasswordField champMdp = new JPasswordField(15);
 
@@ -92,116 +104,88 @@ public class CoffreFortUI extends JFrame {
         panel.add(new JLabel("Mot de passe :"));
         panel.add(champMdp);
 
-        int resultat = JOptionPane.showConfirmDialog(
-                this,
-                panel,
-                "Connexion",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE
-        );
+        if (JOptionPane.showConfirmDialog(this, panel, "Connexion", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
 
-        if (resultat == JOptionPane.OK_OPTION) {
-            String id = champId.getText();
-            char[] mdp = champMdp.getPassword();
+        String id = champId.getText().trim().toLowerCase();
+        char[] mdp = champMdp.getPassword();
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
 
+        new Thread(() -> {
+            ClientReseau client = null;
             try {
-                System.setProperty("java.security.auth.login.config", "jaas.config");
-
-                CallbackHandler handler = callbacks -> {
-                    for (Callback callback : callbacks) {
-                        if (callback instanceof NameCallback nc) {
-                            nc.setName(id);
-                        } else if (callback instanceof PasswordCallback pc) {
-                            pc.setPassword(mdp);
-                        } else {
-                            throw new UnsupportedCallbackException(callback);
-                        }
-                    }
-                };
-
-                LoginContext lc = new LoginContext("MonAppAuth", handler);
-                lc.login();
-
-                JOptionPane.showMessageDialog(this, "Connexion réussie !");
-                dispose();
-
-                final int portServeur = 12345;
-
-                new Thread(() -> {
-                    System.out.println("[IHM] Démarrage automatique du serveur...");
-                    Serveur.lancerServeur(portServeur);
-                }).start();
-
-                Thread.sleep(600);
-
-                String ipDetectee = AdresseServeurAuto.getIPv4("Intel");
-                if (ipDetectee == null) {
-                    ipDetectee = "127.0.0.1"; 
-                }
-                
-                final String ipFinale = ipDetectee;
-
-                // Connexion directe du client sur l'IP réseau détectée (10.163.3.18)
-                SwingUtilities.invokeLater(() -> new GestionnaireFichiers(id, ipFinale, portServeur).setVisible(true));
-                
-            } catch (LoginException ex) {
-                JOptionPane.showMessageDialog(this, "Échec d'authentification : " + ex.getMessage(), "Erreur", JOptionPane.ERROR_MESSAGE);
+                client = new ClientReseau(HOTE, PORT_SERVEUR);
+                client.authentifier(id, mdp); // vérifié CÔTÉ SERVEUR (JAAS) : le mot de passe n'est jamais envoyé
+                ClientReseau session = client;
+                SwingUtilities.invokeLater(() -> {
+                    dispose();
+                    new GestionnaireFichiers(session, id).setVisible(true);
+                });
+            } catch (Exception ex) {
+                if (client != null) client.close();
+                String msg = messageErreur(ex);
+                SwingUtilities.invokeLater(() ->
+                        JOptionPane.showMessageDialog(this, "Échec de connexion : " + msg, "Erreur", JOptionPane.ERROR_MESSAGE));
             } finally {
-                java.util.Arrays.fill(mdp, '\0');
+                Arrays.fill(mdp, '\0');
+                SwingUtilities.invokeLater(() -> setCursor(Cursor.getDefaultCursor()));
             }
-        }
+        }).start();
     }
 
     private void creeConnexion() {
         JTextField champId = new JTextField(15);
         JPasswordField champMdp = new JPasswordField(15);
+        JPasswordField champConfirm = new JPasswordField(15);
 
-        JPanel panel = new JPanel(new GridLayout(2, 2, 10, 10));
+        JPanel panel = new JPanel(new GridLayout(3, 2, 10, 10));
         panel.add(new JLabel("Identifiant :"));
         panel.add(champId);
         panel.add(new JLabel("Mot de passe :"));
         panel.add(champMdp);
+        panel.add(new JLabel("Confirmer :"));
+        panel.add(champConfirm);
 
-        int resultat = JOptionPane.showConfirmDialog(
-                this,
-                panel,
-                "Création du compte",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE
-        );
+        if (JOptionPane.showConfirmDialog(this, panel, "Création du compte", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
 
-        if (resultat != JOptionPane.OK_OPTION) {
+        String id = champId.getText().trim().toLowerCase();
+        char[] mdp = champMdp.getPassword();
+        char[] confirm = champConfirm.getPassword();
+
+        if (id.isEmpty() || mdp.length == 0) {
+            JOptionPane.showMessageDialog(this, "Champs requis vides.", "Erreur", JOptionPane.WARNING_MESSAGE);
             return;
         }
-
-        try {
-            String id = champId.getText().trim();
-            String mdp = new String(champMdp.getPassword());
-            SignIn signIn = new SignIn();
-
-            if (id.isEmpty() || mdp.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Champs requis vides.", "Erreur", JOptionPane.WARNING_MESSAGE);
-                return;
-            }
-
-            if (signIn.obtenirId().contains(id)) {
-                JOptionPane.showMessageDialog(this, "Identifiant déjà utilisé.", "Erreur", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
-
-            if (!isValid(mdp)) {
-                JOptionPane.showMessageDialog(this, "Le mot de passe doit faire 8 caractères min, inclure une majuscule, une minuscule, un chiffre et un caractère spécial.", "Mot de passe invalide", JOptionPane.WARNING_MESSAGE);
-                return;
-            }
-
-            signIn.ajoutUtilisateur(mdp, id);
-            JOptionPane.showMessageDialog(this, "Création du compte réussie !");
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "Erreur : " + e.getMessage(), "Erreur", JOptionPane.ERROR_MESSAGE);
+        if (!Arrays.equals(mdp, confirm)) {
+            Arrays.fill(mdp, '\0');
+            Arrays.fill(confirm, '\0');
+            JOptionPane.showMessageDialog(this, "Les deux mots de passe sont différents.", "Erreur", JOptionPane.WARNING_MESSAGE);
+            return;
         }
+        Arrays.fill(confirm, '\0');
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+
+        new Thread(() -> {
+            try (ClientReseau client = new ClientReseau(HOTE, PORT_SERVEUR)) {
+                // Contrôle de robustesse du mot de passe fait côté client (le serveur ne le voit jamais)
+                client.inscrire(id, mdp);
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this,
+                        "Création du compte réussie !\n\nAttention : votre mot de passe chiffre vos fichiers.\n"
+                                + "S'il est perdu, vos fichiers sont définitivement illisibles.",
+                        "Compte créé", JOptionPane.INFORMATION_MESSAGE));
+            } catch (Exception ex) {
+                String msg = messageErreur(ex);
+                SwingUtilities.invokeLater(() ->
+                        JOptionPane.showMessageDialog(this, msg, "Inscription impossible", JOptionPane.WARNING_MESSAGE));
+            } finally {
+                Arrays.fill(mdp, '\0');
+                SwingUtilities.invokeLater(() -> setCursor(Cursor.getDefaultCursor()));
+            }
+        }).start();
     }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new CoffreFortUI());
+        SwingUtilities.invokeLater(CoffreFortUI::new);
     }
 }
