@@ -2,11 +2,13 @@ package auth;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.regex.Pattern;
 
 /**
  * Dérive et vérifie les secrets utilisés pour les comptes.
@@ -16,6 +18,14 @@ import java.util.Base64;
  */
 public final class MotDePasse {
 
+    // Minuscules uniquement : évite que "Bob" et "bob" partagent le même dossier sous Windows
+    private static final Pattern LOGIN = Pattern.compile("^[a-z0-9_-]{3,32}$");
+    private static final Pattern RESERVES = Pattern.compile("^(con|prn|aux|nul|com[1-9]|lpt[1-9])$");
+    private static final Pattern MDP_FORT =
+            Pattern.compile("^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=!])(?=\\S+$).{8,}$");
+    // 32 octets encodés en Base64 = 43 caractères + "="
+    private static final Pattern SECRET_AUTH = Pattern.compile("^[A-Za-z0-9+/]{43}=$");
+
     // Un nombre élevé de calculs rend les essais de mots de passe plus lents.
     private static final int ITER_CLIENT = 600_000;
     private static final int ITER_STOCKAGE = 100_000;
@@ -24,6 +34,21 @@ public final class MotDePasse {
     private static final SecureRandom RNG = new SecureRandom();
 
     private MotDePasse() {}
+
+    /** Vérifie le format et les noms réservés par Windows. */
+    public static boolean loginValide(String login) {
+        return login != null && LOGIN.matcher(login).matches() && !RESERVES.matcher(login).matches();
+    }
+
+    /** Vérifie les exigences de robustesse du mot de passe utilisateur. */
+    public static boolean mdpFort(char[] mdp) {
+        return mdp != null && MDP_FORT.matcher(CharBuffer.wrap(mdp)).matches();
+    }
+
+    /** Vérifie que le secret d'authentification possède le format Base64 attendu. */
+    public static boolean secretAuthValide(String secret) {
+        return secret != null && SECRET_AUTH.matcher(secret).matches();
+    }
 
     /**
      * Crée le secret que le client envoie pour s'authentifier.

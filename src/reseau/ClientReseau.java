@@ -1,7 +1,6 @@
 package reseau;
 
 import auth.MotDePasse;
-import auth.Validation;
 
 import javax.crypto.SecretKey;
 import javax.net.ssl.SSLSocket;
@@ -64,10 +63,10 @@ public class ClientReseau implements AutoCloseable {
      * @throws GeneralSecurityException si la dérivation cryptographique échoue
      */
     public synchronized void inscrire(String login, char[] mdp) throws IOException, GeneralSecurityException {
-        if (!Validation.loginValide(login)) {
+        if (!MotDePasse.loginValide(login)) {
             throw new IOException("Identifiant invalide (3 à 32 caractères : minuscules, chiffres, - et _).");
         }
-        if (!Validation.mdpFort(mdp)) {
+        if (!MotDePasse.mdpFort(mdp)) {
             throw new IOException("Mot de passe trop faible : 8 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial.");
         }
         Trame.ecrire(out, "INSCRIRE");
@@ -85,7 +84,7 @@ public class ClientReseau implements AutoCloseable {
      * @throws GeneralSecurityException si la dérivation cryptographique échoue
      */
     public synchronized void authentifier(String login, char[] mdp) throws IOException, GeneralSecurityException {
-        if (!Validation.loginValide(login) || mdp == null || mdp.length == 0) {
+        if (!MotDePasse.loginValide(login) || mdp == null || mdp.length == 0) {
             throw new IOException("Identifiant ou mot de passe incorrect");
         }
         Trame.ecrire(out, "AUTH");

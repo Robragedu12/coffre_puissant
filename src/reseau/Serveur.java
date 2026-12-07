@@ -1,7 +1,7 @@
 package reseau;
 
 import auth.SignIn;
-import auth.Validation;
+import auth.MotDePasse;
 
 import javax.net.ssl.SSLServerSocket;
 import javax.security.auth.callback.*;
@@ -11,7 +11,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.BindException;
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
@@ -21,11 +23,11 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Serveur TLS de l'application.
@@ -43,17 +45,27 @@ public class Serveur {
     private static final int DELAI_SESSION_MS = 30 * 60 * 1000;
     private static final int MAX_ECHECS_AUTH = 5;
 
-    public static String ipServeur() {
-        try {
-            String ip = AdresseServeurAuto.getIPv4("Intel");
-            return ip != null ? ip : "127.0.0.1";
-        } catch (SocketException e) {
-            return "127.0.0.1";
+    /**
+     * Cherche la première adresse IPv4 d'une interface dont le nom contient
+     * le texte fourni.
+     *
+     * @param partialName texte à rechercher dans le nom de l'interface
+     * @return adresse IPv4, ou null si aucune interface ne correspond
+     * @throws SocketException si le système ne peut pas énumérer les interfaces
+     */
+    public static String getIPv4(String partialName) throws SocketException {
+        Enumeration<NetworkInterface> nets = NetworkInterface.getNetworkInterfaces();
+        for (NetworkInterface netint : Collections.list(nets)) {
+            if (netint.getDisplayName().contains(partialName)) {
+                for (InetAddress inetAddress : Collections.list(netint.getInetAddresses())) {
+                    if (inetAddress instanceof Inet4Address) {
+                        return inetAddress.getHostAddress();
+                    }
+                }
+            }
         }
+        return null;
     }
-
-    private static final CountDownLatch PRET = new CountDownLatch(1);
-    private static volatile String erreurDemarrage;
 
     private static synchronized void journaliser(String message) {
         String ligne = LocalDateTime.now().format(FORMAT_DATE) + " - " + message + System.lineSeparator();
@@ -107,12 +119,12 @@ public class Serveur {
         });
         try (SSLServerSocket s = TlsUtil.serveur(port, ip == null ? null : InetAddress.getByName(ip))) {
             journaliser("[Serveur] Démarré (TLS) sur " + (ip == null ? "toutes les interfaces" : ip) + ":" + port);
-            PRET.countDown();
             while (!s.isClosed()) {
                 Socket c = s.accept();
                 pool.execute(() -> traiterClient(c));
             }
         } catch (Exception e) {
+            String erreurDemarrage;
             if (e instanceof BindException) {
                 erreurDemarrage = "Le port " + port + " est déjà utilisé : une ancienne exécution tourne encore. "
                         + "Arrêtez-la (carré rouge de la console Eclipse) puis relancez.";
@@ -120,7 +132,6 @@ public class Serveur {
                 erreurDemarrage = e.getMessage() != null ? e.getMessage() : e.toString();
             }
             journaliser("[Serveur] Arrêt : " + erreurDemarrage);
-            PRET.countDown();
         }
     }
 
@@ -151,7 +162,7 @@ public class Serveur {
                         String l = in.lireLigne(Trame.MAX_LOGIN);
                         String secret = in.lireLigne(Trame.MAX_SECRET);
                         if (l == null || secret == null) return;
-                        boolean ok = new SignIn().creerUtilisateur(l, secret);
+                        boolean ok = SignIn.creerUtilisateur(l, secret);
                         Trame.ecrire(out, ok ? "OK" : "ERREUR : identifiant invalide ou déjà utilisé");
 
                     } else if (cmd.equals("AUTH")) {
@@ -160,7 +171,7 @@ public class Serveur {
                         if (l == null || secret == null) return;
                         if (login != null) {
                             Trame.ecrire(out, "ERREUR : session déjà ouverte");
-                        } else if (Validation.loginValide(l) && Validation.secretAuthValide(secret) && authentifier(l, secret)) {
+                        } else if (MotDePasse.loginValide(l) && MotDePasse.secretAuthValide(secret) && authentifier(l, secret)) {
                             login = l;
                             c.setSoTimeout(DELAI_SESSION_MS);
                             journaliser("[Serveur] Session ouverte pour '" + login + "'");

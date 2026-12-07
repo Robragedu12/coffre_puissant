@@ -1,4 +1,6 @@
 @echo off
+set "JAVA_HOME=C:\Program Files\Java\jre1.8.0_481"
+set "PATH=%JAVA_HOME%\bin;%PATH%"
 REM Usage : generer_certificat.bat [IP_DU_SERVEUR]   (ex : generer_certificat.bat 192.168.1.225)
 set IP=%1
 if "%IP%"=="" set IP=127.0.0.1

@@ -37,8 +37,8 @@ public class SignIn {
      *         sont invalides ou si l'identifiant existe déjà
      * @throws IOException si le fichier des comptes ne peut pas être lu ou écrit
      */
-    public boolean creerUtilisateur(String login, String secretAuth) throws IOException {
-        if (!Validation.loginValide(login) || !Validation.secretAuthValide(secretAuth)) return false;
+    public static boolean creerUtilisateur(String login, String secretAuth) throws IOException {
+        if (!MotDePasse.loginValide(login) || !MotDePasse.secretAuthValide(secretAuth)) return false;
         String hash;
         try {
             hash = MotDePasse.hasher(secretAuth.toCharArray());

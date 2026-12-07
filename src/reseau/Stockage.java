@@ -1,6 +1,6 @@
 package reseau;
 
-import auth.Validation;
+import auth.MotDePasse;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -43,7 +43,7 @@ public class Stockage {
 
     /** Dossier de l'utilisateur, garanti à l'intérieur de la racine. */
     private static Path dossier(String utilisateur) throws ErreurStockage {
-        if (!Validation.loginValide(utilisateur)) throw new ErreurStockage("Utilisateur invalide.");
+        if (!MotDePasse.loginValide(utilisateur)) throw new ErreurStockage("Utilisateur invalide.");
         Path racine = racine().toAbsolutePath().normalize();
         Path d = racine.resolve(utilisateur).normalize();
         if (!d.startsWith(racine) || d.equals(racine)) throw new ErreurStockage("Utilisateur invalide.");
