@@ -2,6 +2,7 @@ package IHM;
 
 import reseau.ClientReseau;
 import reseau.ClientReseau.FichierDistant;
+import reseau.ClientReseau.Quota;
 
 import javax.crypto.AEADBadTagException;
 import javax.swing.*;
@@ -27,6 +28,10 @@ public class GestionnaireFichiers extends JFrame {
 
     private final DefaultListModel<FichierDistant> modele = new DefaultListModel<>();
     private final JList<FichierDistant> liste = new JList<>(modele);
+    
+ // Affichage du quota de stockage
+    private final JLabel libelleQuota = new JLabel("Espace utilisé : …", SwingConstants.CENTER);
+    private final JProgressBar barreQuota = new JProgressBar(0, 1000); // millièmes : évite tout dépassement d'int
 
     /**
      * Crée la fenêtre de gestion et charge la liste des fichiers du compte.
@@ -53,7 +58,15 @@ public class GestionnaireFichiers extends JFrame {
 
         JLabel titre = new JLabel("Bienvenue : " + login.toUpperCase(), SwingConstants.CENTER);
         titre.setFont(titre.getFont().deriveFont(Font.BOLD, 14f));
-        contenu.add(titre, BorderLayout.NORTH);
+       
+        JPanel zoneQuota = new JPanel(new BorderLayout(0, 3));
+        zoneQuota.add(libelleQuota, BorderLayout.NORTH);
+        zoneQuota.add(barreQuota, BorderLayout.CENTER);
+
+        JPanel haut = new JPanel(new BorderLayout(0, 8));
+        haut.add(titre, BorderLayout.NORTH);
+        haut.add(zoneQuota, BorderLayout.CENTER);
+        contenu.add(haut, BorderLayout.NORTH);
 
         liste.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         liste.setCellRenderer(new LigneRenderer());
@@ -182,14 +195,42 @@ public class GestionnaireFichiers extends JFrame {
         new Thread(() -> {
             try {
                 List<FichierDistant> fichiers = client.lister();
+                Quota quota;
+                try {
+                    quota = client.quota();
+                } catch (Exception e) {
+                    quota = null; // la liste reste affichée même si le quota est indisponible
+                }
+                Quota q = quota;
                 SwingUtilities.invokeLater(() -> {
                     modele.clear();
                     fichiers.forEach(modele::addElement);
+                    afficherQuota(q);
                 });
             } catch (Exception ex) {
                 erreur("Erreur de connexion", "Impossible de récupérer la liste : " + ex.getMessage());
             }
         }).start();
+    }
+    
+    /** Met à jour le libellé et la barre ; la barre passe au rouge à partir de 90 %. */
+    private void afficherQuota(Quota q) {
+        if (q == null || q.total() <= 0) {
+            libelleQuota.setText("Espace utilisé : indisponible");
+            barreQuota.setValue(0);
+            return;
+        }
+        int millieme = (int) Math.min(1000, q.utilise() * 1000 / q.total());
+        barreQuota.setValue(millieme);
+        barreQuota.setForeground(millieme >= 900 ? new Color(200, 50, 50) : null);
+        libelleQuota.setText("Espace utilisé : " + formatTaille(q.utilise()) + " / " + formatTaille(q.total())
+                + " (" + (millieme / 10) + " %)");
+    }
+    
+    private static String formatTaille(long octets) {
+        if (octets < 1_000) return octets + " o";
+        if (octets < 1_000_000) return String.format("%.1f Ko", octets / 1_000.0);
+        return String.format("%.1f Mo", octets / 1_000_000.0);
     }
 
     private static class LigneRenderer implements ListCellRenderer<FichierDistant> {

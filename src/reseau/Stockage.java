@@ -69,6 +69,12 @@ public class Stockage {
             throws ErreurStockage, IOException {
         if (!nomValide(nomChiffreBase64)) throw new ErreurStockage("Nom de fichier invalide.");
         Path dossierUser = dossier(utilisateur);
+        long utilise = octetsUtilises(utilisateur);
+        
+        if (utilise + donneesChiffrees.length > quotaOctets()) {
+            throw new ErreurStockage("Quota de stockage dépassé (" + utilise + " / " + quotaOctets() + " octets utilisés).");
+        }
+        
         Files.createDirectories(dossierUser);
         String idStockage = UUID.randomUUID() + ".enc";
         Files.write(dossierUser.resolve(idStockage), donneesChiffrees, StandardOpenOption.CREATE_NEW);
@@ -141,5 +147,21 @@ public class Stockage {
             }
         }
         return fichierSupprime || metaModifiee;
+    }
+    
+    /** Quota par utilisateur, en octets CHIFFRÉS (défaut 100 Mo). Réglable avec -Dcoffre.quota=... */
+    public static long quotaOctets() {
+        return Long.getLong("coffre.quota", 100_000_000L);
+    }
+    
+    /** Espace occupé par l'utilisateur = somme des tailles des fichiers .enc réellement présents sur le disque. */
+    public static synchronized long octetsUtilises(String utilisateur) throws ErreurStockage, IOException {
+        Path d = dossier(utilisateur);
+        if (!Files.isDirectory(d)) return 0;
+        long total = 0;
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(d, "*.enc")) {
+            for (Path p : ds) total += Files.size(p);
+        }
+        return total;
     }
 }

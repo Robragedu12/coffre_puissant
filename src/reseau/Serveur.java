@@ -228,6 +228,7 @@ public class Serveur {
                         Trame.ecrire(out, id);
                     }
                 }
+                case "QUOTA" -> Trame.ecrire(out,  Stockage.octetsUtilises(login) + ";" + Stockage.quotaOctets());
                 case "LIST" -> {
                     List<String> lignes = Stockage.listerFichiers(login);
                     Trame.ecrire(out, String.valueOf(lignes.size()));
