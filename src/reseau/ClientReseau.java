@@ -28,6 +28,8 @@ public class ClientReseau implements AutoCloseable {
 
     /** Métadonnées d'un fichier chiffré présent sur le serveur. */
     public record FichierDistant(String nom, String id, long taille) {}
+    
+    public record Quota(long utilise, long total) {}
 
     private final SSLSocket socket;
     private final Trame.Lecteur in;
@@ -174,6 +176,16 @@ public class ClientReseau implements AutoCloseable {
         byte[] b64 = in.lireOctets(Trame.MAX_DONNEES);
         if (b64 == null) throw new IOException("Aucun contenu reçu.");
         return CryptoCoffre.dechiffrer(Base64.getDecoder().decode(b64), motDePasse);
+    }
+    
+    public synchronized Quota quota() throws IOException {
+        exigerSession();
+        Trame.ecrire(out, "QUOTA");
+        String s = lireStatut();
+        exigerOk(s);
+        String[] p = s.split(";");
+        if (p.length != 2) throw new IOException("Réponse invalide du serveur");
+        return new Quota(Long.parseLong(p[0]), Long.parseLong(p[1]));
     }
 
     /**
