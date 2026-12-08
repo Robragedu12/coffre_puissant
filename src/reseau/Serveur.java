@@ -187,6 +187,12 @@ public class Serveur {
                         Trame.ecrire(out, "ERREUR : session requise");
                         return;
 
+                    } else if (cmd.equals("CHANGER_MDP")) {
+                        String secretNouveau = in.lireLigne(Trame.MAX_SECRET);
+                        if (secretNouveau == null) return;
+                        boolean ok = SignIn.changerMotDePasse(login, secretNouveau);
+                        Trame.ecrire(out, ok ? "OK" : "ERREUR : nouveau mot de passe invalide");
+
                     } else {
                         traiterCommande(cmd, login, in, out);
                     }

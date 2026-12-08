@@ -31,8 +31,10 @@ classDiagram
             +verifierFactice(secret)
         }
         class SignIn {
+            +cheminUsers()
             +creerUtilisateur(login, secretAuth)
             +lireUtilisateurs()
+            -ecrireUtilisateurs(users)
         }
     }
 
@@ -41,12 +43,14 @@ classDiagram
             -socket : SSLSocket
             -login : String
             -motDePasse : char[]
+            -cleNoms : SecretKey
             +ClientReseau(ip, port)
             +inscrire(login, mdp)
             +authentifier(login, mdp)
             +envoyer(fichier)
             +lister()
             +lire(id)
+            +quota()
             +supprimer(id)
             +close()
         }
@@ -56,16 +60,36 @@ classDiagram
             +id : String
             +taille : long
         }
+        class Quota {
+            <<record imbriqué dans ClientReseau>>
+            +utilise : long
+            +total : long
+        }
         class Serveur {
+            -FICHIER_JOURNAL : Path
+            -MAX_CLIENTS : int
+            -DELAI_AVANT_AUTH_MS : int
+            -DELAI_SESSION_MS : int
+            -MAX_ECHECS_AUTH : int
             +main(args)
             +lancerServeur(port, ip)
             +getIPv4(partialName)
+            -traiterClient(client)
+            -traiterCommande(cmd, login, in, out)
+            -authentifier(login, secret)
+            -journaliser(message)
         }
         class Stockage {
-            +sauvegarderFichier(utilisateur, nom, donnees)
-            +lireFichier(utilisateur, id)
-            +listerFichiers(utilisateur)
-            +supprimerFichier(utilisateur, id)
+            +racine() : Path
+            +nomValide(nomChiffreBase64) : boolean
+            +sauvegarderFichier(utilisateur, nomChiffreBase64, donneesChiffrees) : String
+            +lireFichier(utilisateur, idStockage) : byte[]
+            +listerFichiers(utilisateur) : List<String>
+            +supprimerFichier(utilisateur, idStockage) : boolean
+            +quotaOctets() : long
+            +octetsUtilises(utilisateur) : long
+            -dossier(utilisateur) : Path
+            -fichier(dossierUser, idStockage) : Path
         }
         class ErreurStockage {
             <<exception imbriquée dans Stockage>>
@@ -95,23 +119,11 @@ classDiagram
         }
     }
 
-    class JFrame
-    class LoginModule {
-        <<interface>>
-    }
-    class AutoCloseable {
-        <<interface>>
-    }
-
-    CoffreFortUI --|> JFrame
-    GestionnaireFichiers --|> JFrame
-    Login ..|> LoginModule
-    ClientReseau ..|> AutoCloseable
-
     CoffreFortUI ..> ClientReseau : ouvre une connexion
     CoffreFortUI ..> GestionnaireFichiers : ouvre la session
     GestionnaireFichiers --> ClientReseau : utilise la session
     GestionnaireFichiers ..> FichierDistant : affiche
+    ClientReseau ..> Quota : retourne le quota
     ClientReseau --> LecteurTrame : lit les réponses
     ClientReseau ..> Trame : échange les trames
     ClientReseau ..> TlsUtil : établit TLS
@@ -120,10 +132,10 @@ classDiagram
 
     Serveur --> LecteurTrame : lit les requêtes
     Serveur ..> Trame : échange les trames
-    Serveur ..> TlsUtil : ouvre le socket TLS
+    Serveur ..> TlsUtil : configure le socket TLS
     Serveur ..> SignIn : crée les comptes
     Serveur ..> MotDePasse : valide les identifiants
-    Serveur ..> Stockage : traite les fichiers
+    Serveur ..> Stockage : traite fichiers et quota
 
     Login ..> SignIn : charge les comptes
     Login ..> MotDePasse : vérifie les secrets

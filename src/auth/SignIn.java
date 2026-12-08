@@ -55,6 +55,31 @@ public class SignIn {
     }
 
     /**
+     * Remplace le secret d'authentification d'un compte existant.
+     *
+     * @param login identifiant du compte
+     * @param secretAuthNouveau nouveau secret d'authentification dérivé par le client
+     * @return true si le compte existe et a été modifié
+     * @throws IOException si le fichier des comptes ne peut pas être lu ou écrit
+     */
+    public static boolean changerMotDePasse(String login, String secretAuthNouveau) throws IOException {
+        if (!MotDePasse.loginValide(login) || !MotDePasse.secretAuthValide(secretAuthNouveau)) return false;
+        String hash;
+        try {
+            hash = MotDePasse.hasher(secretAuthNouveau.toCharArray());
+        } catch (GeneralSecurityException e) {
+            throw new IOException(e);
+        }
+        synchronized (VERROU) {
+            Map<String, String> users = lireUtilisateurs();
+            if (!users.containsKey(login)) return false;
+            users.put(login, hash);
+            ecrireUtilisateurs(users);
+            return true;
+        }
+    }
+
+    /**
      * Lit les comptes enregistrés.
      *
      * @return association entre identifiants et hachages

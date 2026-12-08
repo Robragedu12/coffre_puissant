@@ -1,5 +1,6 @@
 package IHM;
 
+import auth.MotDePasse;
 import reseau.ClientReseau;
 
 import javax.swing.*;
@@ -22,7 +23,7 @@ public class CoffreFortUI extends JFrame {
     /** Construit et affiche la fenêtre d'accueil. */
     public CoffreFortUI() {
         setTitle("Coffre fort numérique");
-        setSize(600, 500);
+        setSize(600, 560);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
         setResizable(false);
@@ -52,8 +53,15 @@ public class CoffreFortUI extends JFrame {
         gbc.insets = new Insets(0, 10, 10, 10);
         panel.add(btnInscription, gbc);
 
+        JButton btnChangerMotDePasse = new JButton("Changer le mot de passe");
+        btnChangerMotDePasse.setPreferredSize(new Dimension(220, 55));
+        gbc.gridy = 3;
+        gbc.insets = new Insets(0, 10, 10, 10);
+        panel.add(btnChangerMotDePasse, gbc);
+
         btnConnexion.addActionListener(e -> ouvrirConnexion());
         btnInscription.addActionListener(e -> creeConnexion());
+        btnChangerMotDePasse.addActionListener(e -> changerMotDePasse());
 
         add(panel);
         setVisible(true);
@@ -173,6 +181,79 @@ public class CoffreFortUI extends JFrame {
                 SwingUtilities.invokeLater(() -> setCursor(Cursor.getDefaultCursor()));
             }
         }).start();
+    }
+
+    /** Authentifie l'utilisateur avant de changer son mot de passe. */
+    private void changerMotDePasse() {
+        JTextField champId = new JTextField(15);
+        JPasswordField ancienMdp = new JPasswordField(15);
+        JPasswordField nouveauMdp = new JPasswordField(15);
+        JPasswordField confirmation = new JPasswordField(15);
+
+        JPanel panel = new JPanel(new GridLayout(4, 2, 10, 10));
+        panel.add(new JLabel("Identifiant :"));
+        panel.add(champId);
+        panel.add(new JLabel("Mot de passe actuel :"));
+        panel.add(ancienMdp);
+        panel.add(new JLabel("Nouveau mot de passe :"));
+        panel.add(nouveauMdp);
+        panel.add(new JLabel("Confirmer le nouveau mot de passe :"));
+        panel.add(confirmation);
+
+        if (JOptionPane.showConfirmDialog(this, panel, "Changer le mot de passe",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+
+        String id = champId.getText().trim().toLowerCase();
+        char[] ancien = ancienMdp.getPassword();
+        char[] nouveau = nouveauMdp.getPassword();
+        char[] confirme = confirmation.getPassword();
+
+        if (!Arrays.equals(nouveau, confirme)) {
+            Arrays.fill(ancien, '\0');
+            Arrays.fill(nouveau, '\0');
+            Arrays.fill(confirme, '\0');
+            JOptionPane.showMessageDialog(this, "Les deux nouveaux mots de passe sont différents.",
+                    "Erreur", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        Arrays.fill(confirme, '\0');
+        if (!MotDePasse.mdpFort(nouveau)) {
+            Arrays.fill(ancien, '\0');
+            Arrays.fill(nouveau, '\0');
+            JOptionPane.showMessageDialog(this,
+                    "Le mot de passe doit faire 8 caractères minimum et inclure une majuscule, une minuscule, un chiffre et un caractère spécial.",
+                    "Mot de passe invalide", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        int confirmationChangement = JOptionPane.showConfirmDialog(this,
+                "Les fichiers déjà enregistrés sont chiffrés avec l'ancien mot de passe. "
+                        + "Après le changement, ils seront illisibles. Continuer ?",
+                "Attention : fichiers existants", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (confirmationChangement != JOptionPane.YES_OPTION) {
+            Arrays.fill(ancien, '\0');
+            Arrays.fill(nouveau, '\0');
+            return;
+        }
+
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        new Thread(() -> {
+            try (ClientReseau client = new ClientReseau(HOTE, PORT_SERVEUR)) {
+                client.authentifier(id, ancien);
+                client.changerMotDePasse(nouveau);
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this,
+                        "Mot de passe modifié. Les fichiers chiffrés avec l'ancien mot de passe ne sont plus accessibles.",
+                        "Mot de passe modifié", JOptionPane.INFORMATION_MESSAGE));
+            } catch (Exception ex) {
+                String msg = messageErreur(ex);
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this,
+                        "Modification impossible : " + msg, "Erreur", JOptionPane.ERROR_MESSAGE));
+            } finally {
+                Arrays.fill(ancien, '\0');
+                Arrays.fill(nouveau, '\0');
+                SwingUtilities.invokeLater(() -> setCursor(Cursor.getDefaultCursor()));
+            }
+        }, "changement-mot-de-passe").start();
     }
 
     /**

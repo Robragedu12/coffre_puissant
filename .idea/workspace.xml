@@ -64,7 +64,7 @@
       <recent name="C:\Users\robin\IdeaProjects\coffre_puissant" />
     </key>
   </component>
-  <component name="RunManager" selected="Application.App1">
+  <component name="RunManager">
     <configuration name="App1" type="Application" factoryName="Application">
       <option name="MAIN_CLASS_NAME" value="IHM.CoffreFortUI" />
       <module name="coffre_puissant" />

@@ -100,6 +100,36 @@ public class ClientReseau implements AutoCloseable {
     }
 
     /**
+     * Change le mot de passe du compte authentifié.
+     *
+     * @param nouveauMdp nouveau mot de passe utilisateur
+     * @throws IOException si aucune session n'est ouverte ou si le serveur refuse la modification
+     * @throws GeneralSecurityException si la dérivation cryptographique échoue
+     */
+    public synchronized void changerMotDePasse(char[] nouveauMdp) throws IOException, GeneralSecurityException {
+        exigerSession();
+        if (!MotDePasse.mdpFort(nouveauMdp)) {
+            throw new IOException("Mot de passe trop faible : 8 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial.");
+        }
+        String secretAuth = MotDePasse.deriverSecretAuth(nouveauMdp, login);
+        SecretKey nouvelleCleNoms = CryptoCoffre.cleNoms(nouveauMdp, login);
+        char[] nouveauMdpCopie = nouveauMdp.clone();
+
+        try {
+            Trame.ecrire(out, "CHANGER_MDP");
+            Trame.ecrire(out, secretAuth);
+            exigerOk(lireStatut());
+        } catch (IOException e) {
+            Arrays.fill(nouveauMdpCopie, '\0');
+            throw e;
+        }
+
+        Arrays.fill(motDePasse, '\0');
+        motDePasse = nouveauMdpCopie;
+        cleNoms = nouvelleCleNoms;
+    }
+
+    /**
      * Chiffre le contenu et le nom du fichier, puis les envoie au serveur.
      *
      * @param fichier chemin du fichier local
